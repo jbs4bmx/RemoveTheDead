@@ -128,7 +128,7 @@ A: You can report bugs for the current version of this mod on the [RTD Mod Page]
 <!-- ROADMAP -->
 ## 🚗 Roadmap
 - ✅ Add Changelog
-- ❌ Bind instant removal button to desired key on keyboard for quicker removal.
+- ✅ Bind instant removal button to desired key on keyboard for quicker removal.
 
 Suggest changes or view/report issues [here](https://github.com/jbs4bmx/RemoveTheDead/issues).
 

@@ -21,7 +21,7 @@ namespace RemoveTheDead.Utilities
         /// <param value="Info">The PluginInfo object for the plugin, used to get the plugin value and version</param>
         /// <param value="Config">A BepinEx ConfigFile object, if provided, a custom message will be added to the F12 menu</param>
         /// <returns></returns>
-        public static bool CheckEftVersion(ManualLogSource Logger, PluginInfo Info, ConfigFile Config = null)
+        public static bool CheckEftVersion(ManualLogSource Logger, PluginInfo Info, ConfigFile? Config = null)
         {
             int currentVersion = FileVersionInfo.GetVersionInfo(BepInEx.Paths.ExecutablePath).FilePrivatePart;
             int buildVersion = RemoveTheDead.RTDPlugin.TarkovVersion;

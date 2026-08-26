@@ -10,11 +10,11 @@ using static RemoveTheDead.Utilities.VersionChecker;
 
 namespace RemoveTheDead
 {
-    [BepInPlugin("com.jbs4bmx.RemoveTheDead", "RTD", "4.0.1")]
-    [BepInDependency("com.SPT.core", "4.0.0")]
+    [BepInPlugin("com.jbs4bmx.RemoveTheDead", "RTD", "4.1.3")]
+    [BepInDependency("com.SPT.core", "4.1.3")]
     public class RTDPlugin : BaseUnityPlugin
     {
-        public const int TarkovVersion = 40087;
+        public const int TarkovVersion = 40743;
 
         internal static ConfigEntry<bool>? EnableClean;
         internal static ConfigEntry<bool>? EnableDebug;

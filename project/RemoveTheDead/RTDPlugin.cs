@@ -1,40 +1,63 @@
 ﻿using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using BepInEx.Unity.IL2CPP.Configuration;
 using Comfort.Common;
 using EFT;
-using RemoveTheDead.Utilities;
+using HarmonyLib;
+using Il2CppInterop.Runtime.Injection;
+using RemoveTheDead;
+using SPTushonka.Reflection.Patching;
+using System;
 using System.Collections;
+using System.Reflection;
 using UnityEngine;
-using static RemoveTheDead.Utilities.VersionChecker;
+using VersionChecker;
+
+[assembly: TarkovVersion(48982)]
 
 namespace RemoveTheDead
 {
-    [BepInPlugin("com.jbs4bmx.RemoveTheDead", "RTD", "4.1.3")]
-    [BepInDependency("com.SPT.core", "4.1.3")]
-    public class RTDPlugin : BaseUnityPlugin
-    {
-        public const int TarkovVersion = 40743;
+    [BepInPlugin("com.jbs4bmx.RemoveTheDead", "RTD", "5.0.0")]
+    [BepInDependency("com.sptushonka.core", "~5.0.0")]
 
-        internal static ConfigEntry<bool>? EnableClean;
-        internal static ConfigEntry<bool>? EnableDebug;
-        internal static ConfigEntry<int>? TimeToClean;
-        internal static ConfigEntry<int>? DistToClean;
-        internal static ConfigEntry<string>? RTDButton { get; set; } = null!;
-        internal static ConfigEntry<KeyboardShortcut>? RTDShortcut;
+    public class RTDPlugin : BasePlugin
+    {
+        public static ConfigEntry<bool>? EnableClean { get; set; }
+        public static ConfigEntry<bool>? EnableDebug { get; set; }
+        public static ConfigEntry<int>? TimeToClean { get; set; }
+        public static ConfigEntry<int>? DistToClean { get; set; }
+        public static ConfigEntry<string>? RTDButton { get; set; } = null!;
+        public static ConfigEntry<KeyboardShortcut>? RTDShortcut { get; set; }
 
         float Timer { get; set; }
         private bool isRemoving = false;
 
-        void Awake()
-        {
-            const string sectionName = "Dead Body Removal Service";
+        internal static ManualLogSource? Logger { get; set; }
 
-            // Verify EFT version is correct.
-            if (!VersionChecker.CheckEftVersion(Logger, Info, Config))
+        public static RTDPlugin? Instance { get; private set; }
+
+        internal static bool IsRaid(GameWorld gameWorld)
+        {
+            return gameWorld != null && (Comfort.Common.Singleton<IBotGame>.Instantiated
+                || (gameWorld.TryCast<HideoutGameWorld>() == null && gameWorld.TryCast<NarrateGameWorld>() == null));
+        }
+
+        public override void Load()
+        {
+            Logger = Log;
+
+            if (!TarkovVersion.CheckEftVersion(Logger, MetadataHelper.GetMetadata(this), Config))
             {
-                throw new Exception("Invalid EFT Version");
+                return;
             }
+
+            Instance = this;
+            ClassInjector.RegisterTypeInIl2Cpp<RTDBehaviour>();
+            AddComponent<RTDBehaviour>();
+
+            const string sectionName = "Dead Body Removal Service";
 
             // Build UI and establish actionable parameters
             EnableDebug = Config.Bind(
@@ -71,7 +94,7 @@ namespace RemoveTheDead
             bool button = GUILayout.Button("Remove The Dead", GUILayout.ExpandWidth(true));
             if (button)
             {
-                if (RTDPlugin.EnableDebug!.Value) { Logger.Log(LogLevel.Info, "[RTD-DEBUG] === RTD action triggered by button press ==="); }
+                if (RTDPlugin.EnableDebug!.Value) { Logger?.Log(LogLevel.Info, "[RTD-DEBUG] === RTD action triggered by button press ==="); }
                 RunRemovalNow();
             }
         }
@@ -83,8 +106,8 @@ namespace RemoveTheDead
                 Timer += Time.deltaTime;
                 if (Timer >= RTDPlugin.TimeToClean!.Value * 60f)
                 {
-                    if (RTDPlugin.EnableDebug!.Value) { Logger.Log(LogLevel.Info, "[RTD-DEBUG] === RTD action triggered by auto-removal service ==="); }
-                    StartCoroutine(QueueRemoval());
+                    if (RTDPlugin.EnableDebug!.Value) { Logger?.Log(LogLevel.Info, "[RTD-DEBUG] === RTD action triggered by auto-removal service ==="); }
+                    QueueRemoval().MoveNext();
                     Timer = 0f;
                     return;
                 }
@@ -92,7 +115,7 @@ namespace RemoveTheDead
 
             if (Input.GetKeyDown(RTDShortcut!.Value.MainKey))
             {
-                if (RTDPlugin.EnableDebug!.Value) { Logger.Log(LogLevel.Info, "[RTD-DEBUG] === RTD action triggered by key press ==="); }
+                if (RTDPlugin.EnableDebug!.Value) { Logger?.Log(LogLevel.Info, "[RTD-DEBUG] === RTD action triggered by key press ==="); }
                 RunRemovalNow();
                 Timer = 0f;
                 return;
@@ -108,7 +131,7 @@ namespace RemoveTheDead
 
             try
             {
-                var bots = FindObjectsOfType<BotOwner>();
+                var bots = UnityEngine.Object.FindObjectsOfType<BotOwner>();
                 var distThresholdSq = RTDPlugin.DistToClean!.Value * RTDPlugin.DistToClean!.Value;
 
                 foreach (var bot in bots)
@@ -119,11 +142,11 @@ namespace RemoveTheDead
                     if (!bot.HealthController.IsAlive && toPlayerSq >= distThresholdSq)
                     {
                         try { RemoveBotAndWeapons(bot); removedCount++; }
-                        catch (Exception ex) { Logger.Log(LogLevel.Info, $"[RTD-ERROR] Failed to remove bot: {ex}"); }
+                        catch (Exception ex) { Logger?.Log(LogLevel.Info, $"[RTD-ERROR] Failed to remove bot: {ex}"); }
                     }
                 }
 
-                if (RTDPlugin.EnableDebug!.Value) { Logger.Log(LogLevel.Info, $"[RTD-DEBUG] Auto-removal complete. Removed {removedCount} bot(s)."); }
+                if (RTDPlugin.EnableDebug!.Value) { Logger?.Log(LogLevel.Info, $"[RTD-DEBUG] Auto-removal complete. Removed {removedCount} bot(s)."); }
                 isRemoving = false;
             }
             finally
@@ -138,7 +161,7 @@ namespace RemoveTheDead
         public void RunRemovalNow()
         {
             int removedCount = 0;
-            var bots = FindObjectsOfType<BotOwner>();
+            var bots = UnityEngine.Object.FindObjectsOfType<BotOwner>();
             var distThresholdSq = RTDPlugin.DistToClean!.Value * RTDPlugin.DistToClean!.Value;
 
             foreach (var bot in bots)
@@ -149,23 +172,27 @@ namespace RemoveTheDead
                 if (!bot.HealthController.IsAlive && toPlayerSq >= distThresholdSq)
                 {
                     try { RemoveBotAndWeapons(bot); removedCount++; }
-                    catch (Exception ex) { Logger.Log(LogLevel.Info, $"[RTD-ERROR] Failed to remove bot: {ex}"); }
+                    catch (Exception ex) { Logger?.Log(LogLevel.Info, $"[RTD-ERROR] Failed to remove bot: {ex}"); }
                 }
             }
 
-            if (RTDPlugin.EnableDebug!.Value) { Logger.Log(LogLevel.Info, $"[RTD-DEBUG] On-Demand removal complete. Removed {removedCount} bot(s)."); }
+            if (RTDPlugin.EnableDebug!.Value) { Logger?.Log(LogLevel.Info, $"[RTD-DEBUG] On-Demand removal complete. Removed {removedCount} bot(s)."); }
         }
 
         // Run removal of inactive bot weapons and then the inactive bots themselves
         private void RemoveBotAndWeapons(BotOwner bot)
         {
-            if (RTDPlugin.EnableDebug!.Value) { Logger.Log(LogLevel.Info, $"[RTD-DEBUG] Removing bot '{bot}' at {bot.Transform.position:F1}"); }
+            Vector3 position = bot.Transform.position;
 
-            // Detach & destroy the bot's GameObject
-            Destroy(bot.gameObject);
+            if (RTDPlugin.EnableDebug!.Value)
+            {
+                Logger?.Log(LogLevel.Info,
+                    $"[RTD-DEBUG] Removing bot '{bot}' at " +
+                    $"({position.x:F1}, {position.y:F1}, {position.z:F1})");
+            }
 
-            // Cleanup any loose weapons around the bot
-            RemoveNearbyWeapons(bot.Transform.position, 3.0f);
+            UnityEngine.Object.Destroy(bot.gameObject);
+            RemoveNearbyWeapons(position, 3.0f);
         }
 
         // Removes loose weapons around a specific position
@@ -173,14 +200,24 @@ namespace RemoveTheDead
         {
             float radiusSq = radius * radius;
 
-            foreach (var lootItem in FindObjectsOfType<EFT.Interactive.LootItem>())
+            foreach (var lootItem in UnityEngine.Object.FindObjectsOfType<EFT.Interactive.LootItem>())
             {
                 if (lootItem.Item is EFT.InventoryLogic.Weapon)
                 {
                     float distSq = (position - lootItem.transform.position).sqrMagnitude;
-                    if (RTDPlugin.EnableDebug!.Value) { Logger.Log(LogLevel.Info, $"[RTD-DEBUG] Removing non-interactable bot weapon at {lootItem.transform.position:F1}  distSq={distSq:F2}"); }
 
-                    if (distSq <= radiusSq) Destroy(lootItem.gameObject);
+                    if (distSq <= radiusSq)
+                    {
+                        if (RTDPlugin.EnableDebug!.Value)
+                        {
+                            Logger?.Log(LogLevel.Info,
+                                $"[RTD-DEBUG] Removing bot weapon at " +
+                                $"({lootItem.transform.position.x:F1}, {lootItem.transform.position.y:F1}, " +
+                                $"{lootItem.transform.position.z:F1}) distSq={distSq:F2}");
+                        }
+
+                        UnityEngine.Object.Destroy(lootItem.gameObject);
+                    }
                 }
             }
         }
@@ -188,5 +225,15 @@ namespace RemoveTheDead
         public bool Ready() => Gameworld != null && Gameworld.AllAlivePlayersList != null && Gameworld.AllAlivePlayersList.Count > 0 && Myplayer is not HideoutPlayer;
         Player Myplayer => Gameworld.AllAlivePlayersList[0];
         GameWorld Gameworld => Singleton<GameWorld>.Instance;
+    }
+
+    public class RTDBehaviour : MonoBehaviour
+    {
+        public RTDBehaviour(IntPtr ptr) : base(ptr) { }
+
+        private void Update()
+        {
+            RTDPlugin.Instance?.Update();
+        }
     }
 }
